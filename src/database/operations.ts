@@ -13,7 +13,8 @@
 
 import type Database from 'better-sqlite3';
 import { getDb, getDbFileSize } from './connection.js';
-import { embeddingToBlob, generateId } from './schema.js';
+import { blobToEmbedding, embeddingToBlob, generateId } from './schema.js';
+import { embeddingText } from '../indexer/embedder/embedder.js';
 import { INDEX_VERSION } from './index-version.js';
 import type { Project } from './schema.js';
 import {
@@ -214,6 +215,23 @@ export class DatabaseOperations {
     return this.db
       .prepare('SELECT file_path, hash FROM file_hashes WHERE project_id = ?')
       .all(projectId) as Array<{ file_path: string; hash: string }>;
+  }
+
+  /**
+   * The project's stored vectors for `texts`, keyed by the text each was made
+   * from (embeddingText() in indexer/embedder). Read row by row: a large
+   * project's chunks do not all have to fit in memory twice.
+   */
+  getEmbeddingsByText(projectId: string, texts: Set<string>): Map<string, Float32Array> {
+    const found = new Map<string, Float32Array>();
+    const rows = this.db
+      .prepare('SELECT file_path, content, embedding FROM chunks WHERE project_id = ?')
+      .iterate(projectId) as IterableIterator<{ file_path: string; content: string; embedding: Buffer }>;
+    for (const row of rows) {
+      const text = embeddingText(row);
+      if (texts.has(text)) found.set(text, blobToEmbedding(row.embedding));
+    }
+    return found;
   }
 
   /**

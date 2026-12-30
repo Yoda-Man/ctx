@@ -68,7 +68,7 @@ System health and version info.
 
 ```json
 {
-  "version": "1.4.0",
+  "version": "1.4.1",
   "nodeVersion": "v24.11.0",
   "platform": "darwin",
   "projects": 3,
@@ -196,11 +196,13 @@ ctx index /path/to/project --name "my-project" --force --ignore "*.test.ts,fixtu
 {"type":"stage_complete","timestamp":"...","stage":"chunking","data":{"processed":150,"total":150,"durationMs":340}}
 {"type":"stage_start","timestamp":"...","stage":"embedding","data":{"total":1200}}
 {"type":"stage_progress","timestamp":"...","stage":"embedding","data":{"processed":32,"total":1200}}
-{"type":"stage_complete","timestamp":"...","stage":"embedding","data":{"processed":1200,"total":1200,"durationMs":8500}}
+{"type":"stage_complete","timestamp":"...","stage":"embedding","data":{"processed":1200,"total":1200,"durationMs":8500,"details":{"successRate":"100.0%","reused":0}}}
 {"type":"stage_start","timestamp":"...","stage":"storing","data":{"total":1200}}
 {"type":"stage_complete","timestamp":"...","stage":"storing","data":{"processed":1200,"total":1200,"durationMs":200}}
 {"type":"complete","timestamp":"...","data":{"result":{...}}}
 ```
+
+On a `--force` re-index, `reused` counts the chunks whose text had not changed: they keep their stored vectors and are not embedded again.
 
 The final `complete` event contains the full pipeline result with project stats. Agents can monitor `stage_start`, `stage_progress` and `stage_complete` events for progress tracking, or simply wait for the `complete` event.
 

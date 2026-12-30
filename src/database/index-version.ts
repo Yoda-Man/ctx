@@ -2,7 +2,9 @@
  * Index version: what a project's stored chunks and vectors were built with.
  *
  * Bump INDEX_VERSION when a change makes existing indexes give wrong or worse
- * results until re-indexed (how chunks are split, how vectors are made).
+ * results until re-indexed (how chunks are split, how vectors are made). A
+ * re-index reuses the vectors of unchanged chunks only within one version, so
+ * a change to how vectors are made needs a bump to take effect.
  * Changes to search alone (BM25 tokenizing, fusion) need no bump: those
  * indexes are built from the stored chunks when a search starts.
  *

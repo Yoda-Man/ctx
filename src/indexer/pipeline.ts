@@ -20,11 +20,11 @@ import type { EmbeddingProvider } from '../sdk/rag/index.js';
 
 import { fileFingerprint, scanDirectory, type ScanResult } from './scanner.js';
 import { chunkFilesWithResult, type ChunkerConfig } from './chunker/index.js';
-import { embedChunks } from './embedder/index.js';
+import { embedChunks, embeddingText } from './embedder/index.js';
 import type { FileInfo } from './types.js';
 import type { ChunkResult, BatchChunkResult } from './chunker/types.js';
 import type { EmbeddedChunk } from './embedder/types.js';
-import { getDatabase, onInterrupt } from '../database/index.js';
+import { getDatabase, INDEX_VERSION, onInterrupt } from '../database/index.js';
 import { getVectorStoreManager, getBM25StoreManager } from '../search/index.js';
 import type { IndexingStage, StageStats, IndexPipelineResult } from '../cli/utils/progress.js';
 
@@ -314,19 +314,42 @@ export async function runIndexPipeline(
   const embedStartTime = performance.now();
   onStageStart?.('embedding', chunksCreated.length);
 
+  // Embedding is nearly all of a re-index's time, so a chunk whose text has not
+  // changed keeps its stored vector. Only when that vector is what embedding it
+  // now would give: same index version, same model.
+  const stored = options.useStaging ? db.getProjectById(projectId) : undefined;
+  const reusable =
+    stored &&
+    stored.index_version === INDEX_VERSION &&
+    options.embeddingModel !== undefined &&
+    stored.embedding_model === options.embeddingModel &&
+    stored.embedding_dimensions === options.embeddingDimensions
+      ? db.getEmbeddingsByText(projectId, new Set(chunksCreated.map(embeddingText)))
+      : new Map<string, Float32Array>();
+  const toEmbed = chunksCreated.filter((chunk) => !reusable.has(embeddingText(chunk)));
+  const reusedCount = chunksCreated.length - toEmbed.length;
+  if (reusedCount > 0) onProgress?.('embedding', reusedCount, chunksCreated.length);
+
   let firstEmbedError: string | undefined;
-  const embeddedChunks: EmbeddedChunk[] = await embedChunks(chunksCreated, embeddingProvider, {
+  const newlyEmbedded = await embedChunks(toEmbed, embeddingProvider, {
     batchSize: options.embeddingBatchSize ?? 32,
     timeout: embeddingTimeout,
     signal, // Pass signal for cancellation support
-    onProgress: (processed: number, total: number) => {
-      onProgress?.('embedding', processed, total);
+    onProgress: (processed: number) => {
+      onProgress?.('embedding', reusedCount + processed, chunksCreated.length);
     },
     onError: (error: Error, chunkId: string) => {
       firstEmbedError ??= error.message;
       errors.push(`Chunk ${chunkId}: ${error.message}`);
       onError?.(error, chunkId);
     },
+  });
+
+  // Back in file order, with the chunks that failed to embed left out
+  const newById = new Map(newlyEmbedded.map((chunk) => [chunk.id, chunk]));
+  const embeddedChunks = chunksCreated.flatMap((chunk): EmbeddedChunk[] => {
+    const embedding = reusable.get(embeddingText(chunk)) ?? newById.get(chunk.id)?.embedding;
+    return embedding ? [{ ...chunk, embedding }] : [];
   });
 
   // Every chunk failed (the model would not load, for one): store nothing.
@@ -351,6 +374,7 @@ export async function runIndexPipeline(
       successRate: chunksCreated.length > 0
         ? ((embeddedChunks.length / chunksCreated.length) * 100).toFixed(1) + '%'
         : '100%',
+      reused: reusedCount,
     },
   });
 
@@ -381,8 +405,7 @@ export async function runIndexPipeline(
   };
   const stopUndoOnInterrupt = onInterrupt(undoStoring);
 
-  try {
-    // Ensure project exists in database with embedding config
+  const saveProject = () =>
     db.upsertProject({
       id: projectId,
       name: projectName,
@@ -393,6 +416,12 @@ export async function runIndexPipeline(
       embeddingModel: options.embeddingModel,
       embeddingDimensions: options.embeddingDimensions,
     });
+
+  try {
+    // A new project's chunks need its row first. A re-index saves the row with
+    // the swap below: a failed one must not leave the new model's name on
+    // vectors the old model made.
+    if (!useStaging) saveProject();
 
     // If using staging table pattern for atomic re-indexing:
     // - Create staging table before inserting
@@ -440,6 +469,7 @@ export async function runIndexPipeline(
     // a re-index swaps its staged chunks in, old ones out
     const chunkIds = Map.groupBy(embeddedChunks, (chunk) => chunk.file_path);
     const swapResult = db.inTransaction(() => {
+      if (useStaging) saveProject();
       const swapped = useStaging ? db.atomicSwapChunks(projectId) : undefined;
       db.replaceFileHashes(
         projectId,
