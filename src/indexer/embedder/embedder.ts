@@ -22,7 +22,7 @@ import { toError } from '../../utils/error.js';
  * names the module a chunk belongs to (src/indexer/chunker/config.ts), which
  * a question often names too. The stored chunk keeps its content as is.
  */
-export function embeddingText(chunk: ChunkResult): string {
+export function embeddingText(chunk: Pick<ChunkResult, 'file_path' | 'content'>): string {
   return chunk.file_path + '\n' + chunk.content;
 }
 

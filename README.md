@@ -106,6 +106,11 @@ ctx index ~/code/frontend --name "frontend" --tags "react,typescript"
 ctx index . --force  # Re-index, replacing existing data
 ```
 
+A re-index reads every file again but embeds only the chunks whose text
+changed; the rest keep their stored vectors. After you change the embedding
+model, or when an upgrade changes the index version, everything is embedded
+again. To force that yourself, remove the project (`ctx remove`) and index it.
+
 | Option | Description |
 |--------|-------------|
 | `--name, -n` | Project name (defaults to directory name) |

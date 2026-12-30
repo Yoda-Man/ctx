@@ -378,7 +378,9 @@ const DEFINITIONS: Partial<Record<Language, (node: SyntaxNode) => Definition | n
 
 const CONTAINERS: Partial<Record<Language, ContainerOf>> = {
   java: containerWith(JAVA_BODIES),
-  csharp: containerWith(CSHARP_BODIES),
+  // `namespace X;` holds the rest of the file but has no body node, and names no parent
+  csharp: (node) =>
+    node.type === 'file_scoped_namespace_declaration' ? { body: node, scope: 'block' } : containerWith(CSHARP_BODIES)(node),
   c: cContainer,
   cpp: cContainer,
   php: phpContainer,

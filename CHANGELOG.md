@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-30
+
+### Changed
+- **Re-indexing embeds only what changed.** `ctx index --force` embedded every
+  chunk again, which took hours on a large project after a one-line edit. A
+  chunk whose text is the same now keeps its stored vector. A new embedding
+  model or index version still embeds everything.
+- Every dependency is at its latest release, including unpdf 3 and
+  tree-sitter-c-sharp 0.25, which also clears a moderate advisory in `semver`.
+  Vectors are unchanged, and of 1,503 C# files compared one is split slightly
+  differently, so no re-index is needed.
+
+### Fixed
+- **A re-index that fails while storing leaves the project as it was.** The new
+  name, folder and embedding model were saved before the chunks were, so a
+  failure could record the new model against the old model's vectors.
+
 ## [1.4.0] - 2026-11-20
 
 **Re-index your projects after upgrading** (`ctx index <path> --force`): the
